@@ -1,0 +1,44 @@
+<mujoco model="Warehouse delivery">
+  <option timestep="0.005" integrator="implicitfast" />
+  <statistic center="2.5 -2 0" extent="3.8" />
+  <default>
+    <geom friction="0.9 0.005 0.0001" />
+  </default>
+  <asset>
+    <texture name="tiles" type="2d" builtin="checker" rgb1=".72 .78 .77" rgb2=".85 .89 .87" width="128" height="128" />
+    <material name="floor" texture="tiles" texrepeat="3 2.5" texuniform="false" />
+  </asset>
+  <worldbody>
+    <light pos="2 -2 6" dir="0 0 -1" directional="true" />
+    <geom name="floor" type="box" pos="2.5 -2 -.05" size="3 2.5 .05" material="floor" />
+    <site name="start" pos="0 -1 .014" type="cylinder" size=".24 .008" rgba=".12 .53 .70 .85" />
+    <site name="goal" pos="5 -1 .014" type="cylinder" size=".26 .008" rgba=".15 .74 .36 1" />
+    <body name="robot" pos="0 -1 .13">
+      <freejoint />
+      <site name="nose" pos=".21 0 0" zaxis="1 0 0" size=".012" />
+      <geom name="chassis" type="box" size=".20 .125 .055" mass="1.2" rgba="1 .49 .18 1" />
+      <site pos=".15 0 .058" size=".038" rgba="1 .98 .85 1" />
+      <geom type="sphere" pos=".16 0 -.095" size=".035" mass=".02" friction=".001 .0001 .0001" priority="1" />
+      <geom type="sphere" pos="-.16 0 -.095" size=".035" mass=".02" friction=".001 .0001 .0001" priority="1" />
+      <body pos="0 .145 -.04">
+        <joint name="left" axis="0 1 0" damping=".01" />
+        <geom type="cylinder" euler="90 0 0" size=".09 .023" mass=".10" rgba=".05 .08 .09 1" />
+      </body>
+      <body pos="0 -.145 -.04">
+        <joint name="right" axis="0 1 0" damping=".01" />
+        <geom type="cylinder" euler="90 0 0" size=".09 .023" mass=".10" rgba=".05 .08 .09 1" />
+      </body>
+      <camera name="front_camera" pos=".215 0 .11" xyaxes="0 -1 0 0 0 1" fovy="60" />
+    </body>
+    <geom name="pallet" type="box" pos="2 -1 .20" size=".15 .22 .20" rgba=".14 .14 .14 1" />
+  </worldbody>
+  <sensor>
+    <rangefinder name="front" site="nose" />
+    <jointvel name="left_speed" joint="left" />
+    <jointvel name="right_speed" joint="right" />
+  </sensor>
+  <actuator>
+    <velocity name="left_motor" joint="left" kv=".5" forcelimited="true" forcerange="-1 1" />
+    <velocity name="right_motor" joint="right" kv=".5" forcelimited="true" forcerange="-1 1" />
+  </actuator>
+</mujoco>

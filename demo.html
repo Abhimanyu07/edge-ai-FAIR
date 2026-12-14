@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Warehouse camera lab</title>
+<style>
+body{background:#fbf8ef;color:#122e3b;font:17px/1.5 system-ui;margin:6vh auto;padding:0 6%;max-width:670px}
+h1{font-size:clamp(28px,6vw,45px);line-height:1.12}canvas{width:100%;image-rendering:pixelated;display:block}
+main{display:grid;grid-template-columns:45% 1fr;gap:6%;align-items:center}
+button{color:white;background:#086f70;border:0;padding:12px 16px;font:inherit;cursor:pointer;margin:4px 0}
+button:disabled{opacity:.5}#result{font-weight:bold;font-size:21px}small{color:#086f70;font-weight:bold}
+@media(max-width:520px){main{display:block}canvas{width:60%}}
+</style>
+<small>EDGE AI / WAREHOUSE CAMERA</small><h1>Is this aisle blocked?</h1>
+<main><canvas width="32" height="32" aria-label="Simulated camera frame"></canvas>
+<section><p id="number">Loading scenes…</p><button id="next" disabled>Next frame →</button>
+<p><button id="teacher" disabled>Ask PyTorch API</button><br>
+<button id="edge" disabled>Run on this device</button></p></section></main>
+<p id="result" aria-live="polite"></p><p id="detail"></p>
+<script>
+const element = id => document.getElementById(id);
+const context = document.querySelector("canvas").getContext("2d");
+let frames, model, index = 0, request = 0;
+function draw() {
+  request++;
+  const image = context.createImageData(32,32);
+  frames[index].pixels.forEach((v,i) => image.data.set([v,v,v,255],4*i));
+  context.putImageData(image,0,0);
+  element("number").textContent = 'Frame '+(index+1)+' of '+frames.length;
+  element("result").textContent = "Predict first, then choose a model.";
+  element("detail").textContent = "The dark shape is a pallet. Is it close enough to stop?";
+}
+function local(pixels) {
+  let score = model.bias;
+  model.indices.forEach((feature,i) => {
+    const origin = Math.floor(feature/8)*128 + (feature%8)*4;
+    let sum = 0;
+    for(let y=0;y<4;y++) for(let x=0;x<4;x++) sum += pixels[origin+32*y+x];
+    score += Math.floor(sum/16)*model.weights[i];
+  });
+  return score >= 0;
+}
+async function classify(remote) {
+  const token = ++request;
+  const frame = frames[index];
+  const start = performance.now();
+  try {
+    let blocked;
+    if(remote) {
+      const response = await fetch('/classify?model=teacher',{method:'POST',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({id:frame.id,pixels:frame.pixels}),
+        signal:AbortSignal.timeout(5000)});
+      if(!response.ok) throw Error();
+      blocked = (await response.json()).blocked;
+    } else blocked = local(frame.pixels);
+    if(token !== request) return;
+    const label = value => value ? 'Blocked' : 'Clear';
+    element('result').textContent = label(blocked)+' · ground truth '+label(frame.truth);
+    element('detail').textContent = (remote?'Teacher · HTTP round trip':'Int8 student · local computation')+
+      ' · '+(performance.now()-start).toFixed(2)+' ms';
+  } catch {
+    if(token === request) element('result').textContent = 'API unavailable. Try the local model.';
+  }
+}
+element('next').onclick = () => {index=(index+1)%frames.length;draw()};
+element('teacher').onclick = () => classify(true);
+element('edge').onclick = () => classify(false);
+Promise.all(['/examples','/model'].map(async url => {
+  const response=await fetch(url);
+  if(!response.ok) throw Error();
+  return response.json();
+})).then(values => {
+  [frames,model]=values;
+  document.querySelectorAll('button').forEach(button=>button.disabled=false);
+  draw();
+}).catch(()=>element('number').textContent='Run python models.py, then reload.');
+</script></html>
