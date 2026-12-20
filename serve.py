@@ -1,14 +1,13 @@
 """Start with python serve.py. Use --lan to let a phone on this network connect."""
 import argparse
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Literal
 
 import numpy as np
 import torch
 import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
 
 from aisle import SIZE, dataset, features
 from models import fit, load_model, predict, samples
@@ -16,12 +15,15 @@ from models import fit, load_model, predict, samples
 app = FastAPI(title="Warehouse camera lab")
 teacher = fit(samples(10, 240), large=True)
 examples, labels = dataset(99, 12)
-Pixel = Annotated[int, Field(strict=True, ge=0, le=255)]
+from serve_types import Frame
+from webcam import router
+
+app.include_router(router)
 
 
-class Frame(BaseModel):
-    id: int
-    pixels: list[Pixel] = Field(min_length=SIZE**2, max_length=SIZE**2)
+@app.get("/webcam")
+def webcam_page():
+    return FileResponse(Path(__file__).with_name("webcam.html"))
 
 
 @app.get("/")

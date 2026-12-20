@@ -75,3 +75,21 @@ The 32 × 32 camera assigns flat shades to ray hits. Training uses 240 synthetic
 The simulator advances in 5 ms steps with a camera frame every 50 ms. The local path uses zero simulated inference delay. The other path queues its answer while physics advances. With HTTP enabled it adds the measured round trip to the chosen delay. The independent range guard can stop the robot below 0.20 m. The SVG shows clearance over time. A student who wants to edit the controller directly can run `python -m students.control` before and after the TODO.
 
 For the terminology discussion, see [LF Edge’s discussion of near and far on page 6](https://lfedge.org/wp-content/uploads/sites/24/2020/07/LFedge_Whitepaper.pdf#page=6) and [the edge continuum diagram on page 3](https://lfedge.org/wp-content/uploads/sites/24/2022/06/LFEdgeTaxonomyWhitepaper_062322.pdf#page=3).
+
+## Webcam exercise · Train with your own camera
+
+Start `python serve.py`, then open **http://127.0.0.1:8765/webcam** on the laptop. Press **Start camera** and allow access. Use a large mug, book or your hand against a steady background.
+
+1. Capture at least 10 examples of **clear view**, then at least 10 with the **object present**. Vary position and distance within each class.
+2. Train with teacher share 0.7 and 32 retained weights. The page downloads a compact student.
+3. Test 10 fresh object views and 10 fresh clear views. Count errors for the API teacher and local student.
+4. Keep the same training examples. Try teacher shares 0, 0.7 and 1, then retained weights 64, 32, 16 and 8. Record model bytes and errors. Keep the test conditions comparable.
+5. Stop the server and keep the tab open. Capture a new view with **Test local student**. Restart the server and retrain to resume API predictions.
+
+Camera images become 32 × 32 grayscale frames. The model learns the appearance of your two scenes, including their background. Try moving the object away from the centre or changing the light to discover its limitations. The API teacher and local student differ in size, so their response times combine model and transport differences. The existing MuJoCo experiment isolates delay with the same model.
+
+The server holds webcam teachers in memory, with up to eight recent sessions. Training examples stay in the page and are sent to the server when you train. Individual test images are sent when you press the API button. The local button computes from downloaded weights. Refreshing loses the examples and downloaded model. The saved warehouse model remains separate.
+
+Browser camera access works on localhost or HTTPS. The plain HTTP LAN address used for the simulated phone demo generally cannot request a phone camera. Begin with the laptop camera on localhost. Press **Stop camera** when finished.
+
+[webcam.py](webcam.py) contains the PyTorch training endpoints. [webcam.html](webcam.html) collects examples and runs local inference. This real-camera exercise is separate from the simulated robot’s camera training.

@@ -1,0 +1,103 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Train your webcam</title>
+<style>
+body{background:#fbf8ef;color:#122e3b;font:17px/1.5 system-ui;max-width:850px;margin:5vh auto;padding:0 5%}
+h1{font-size:clamp(28px,5vw,44px);line-height:1.15}button,select,input{font:inherit;padding:9px}
+button{background:#086f70;color:white;border:0;margin:4px 0;cursor:pointer}button:disabled{opacity:.5}
+video{width:70%;max-width:550px}canvas{width:24%;image-rendering:pixelated}
+fieldset{border:1px solid #aac1bc;margin:18px 0}#status{font-weight:bold}a{color:#086f70}
+</style>
+<a href="/">Warehouse demo</a><h1>Teach your camera two classes</h1>
+<p>Keep the camera still. Put a large object in the centre for “Object present”, then remove it for “Clear view”. Move the object slightly between captures.</p>
+<button id="start">Start camera</button><button id="stop" disabled>Stop camera</button>
+<p><video autoplay playsinline muted></video> <canvas width="32" height="32" aria-label="Model input"></canvas></p>
+<fieldset><legend>1 · Collect training examples</legend>
+<button id="clear" disabled>Capture clear view</button> <span id="n0">0</span>
+<button id="present" disabled>Capture object present</button> <span id="n1">0</span>
+<p>Capture at least 10 different views of each class. Then test with new positions and lighting.</p></fieldset>
+<fieldset><legend>2 · Choose how to compress</legend>
+<label>Teacher share <select id="share"><option>0</option><option selected>0.7</option><option>1</option></select></label>
+<label>Keep weights <select id="keep"><option>64</option><option selected>32</option><option>16</option><option>8</option></select></label>
+<button id="train" disabled>Train and download student</button>
+<p>Train a PyTorch teacher, distil a linear student, prune its inputs and quantize its weights. Reuse the same examples to compare settings.</p></fieldset>
+<fieldset><legend>3 · Test on fresh camera frames</legend>
+<button id="api" disabled>Test PyTorch API</button><button id="local" disabled>Test local student</button>
+<p>Each click freezes a new frame for inference. Stop the server, keep this page open, and try the local student on new frames.</p></fieldset>
+<p id="status" role="status">Start the camera to collect examples.</p><p id="detail"></p>
+<script>
+const el=id=>document.getElementById(id);
+const video=document.querySelector('video'),canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+let stream,model,examples=[],busy=false,frameId=0;
+function controls(){
+ const active=!!stream;
+ el('start').disabled=active||busy;
+ el('stop').disabled=!active;
+ for(const id of ['clear','present'])el(id).disabled=!active||busy||examples.length>=400;
+ el('train').disabled=busy||[false,true].some(label=>examples.filter(x=>x.label===label).length<10);
+ for(const id of ['api','local'])el(id).disabled=!active||!model||busy;
+}
+function capture(){
+ if(!stream||video.readyState<2)throw Error('Wait for a camera frame.');
+ ctx.drawImage(video,0,0,32,32);
+ const rgba=ctx.getImageData(0,0,32,32).data;
+ return Array.from({length:1024},(_,i)=>Math.round(.299*rgba[4*i]+.587*rgba[4*i+1]+.114*rgba[4*i+2]));
+}
+async function post(url,body){
+ const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
+ const result=await response.json();
+ if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Request failed. Check the input or retrain.');
+ return result;
+}
+async function action(callback){
+ busy=true;controls();
+ try{await callback()}catch(error){el('status').textContent=error.message}
+ finally{busy=false;controls()}
+}
+el('start').onclick=()=>action(async()=>{
+ if(!navigator.mediaDevices)throw Error('Open this page on localhost or HTTPS for camera access.');
+ const acquired=await navigator.mediaDevices.getUserMedia({video:true,audio:false});
+ video.srcObject=acquired;
+ try{await video.play();stream=acquired}catch(error){acquired.getTracks().forEach(t=>t.stop());throw error}
+ el('status').textContent='Camera ready. Capture varied examples of both classes.';
+});
+el('stop').onclick=()=>{
+ if(stream)stream.getTracks().forEach(track=>track.stop());
+ stream=null;video.srcObject=null;controls();
+ el('status').textContent='Camera stopped.';
+};
+window.addEventListener('pagehide',()=>{if(stream)stream.getTracks().forEach(track=>track.stop())});
+for(const [id,label] of [['clear',false],['present',true]])el(id).onclick=()=>action(async()=>{
+ examples.push({id:examples.length,pixels:capture(),label});
+ el('n0').textContent=examples.filter(x=>!x.label).length;
+ el('n1').textContent=examples.filter(x=>x.label).length;
+ el('status').textContent='Example captured. Change the view slightly before the next capture.';
+});
+el('train').onclick=()=>action(async()=>{
+ el('status').textContent='Training on this laptop…';
+ model=await post('/webcam/train',{examples,teacher_share:Number(el('share').value),keep:Number(el('keep').value)});
+ el('status').textContent='Ready. Student parameters and indices use '+model.parameter_bytes+' bytes.';
+ el('detail').textContent='Now test fresh frames. Count correct decisions out of 10 for each class. Compare errors before and after changing compression.';
+});
+function local(pixels){
+ let score=model.bias;
+ model.indices.forEach((f,i)=>{
+  const origin=Math.floor(f/8)*128+(f%8)*4;
+  let sum=0;
+  for(let y=0;y<4;y++)for(let x=0;x<4;x++)sum+=pixels[origin+32*y+x];
+  score+=Math.floor(sum/16)*model.weights[i];
+ });
+ return score>=0;
+}
+for(const [id,remote] of [['api',true],['local',false]])el(id).onclick=()=>action(async()=>{
+ const pixels=capture(),number=++frameId,start=performance.now();
+ let present;
+ if(remote){
+  const reply=await post('/webcam/predict/'+model.session,{id:number,pixels});
+  if(reply.id!==number)throw Error('Frame ID mismatch');
+  present=reply.present;
+ }else present=local(pixels);
+ el('status').textContent=present?'Object present':'Clear view';
+ el('detail').textContent=(remote?'Teacher API round trip':'Local student computation')+' · '+(performance.now()-start).toFixed(2)+' ms. Check the frozen model input beside the video.';
+});
+</script></html>
